@@ -11,3 +11,5 @@ tags
 .spago
 .spec-results
 .vscode/
+.purmeta/
+.DS_Store
