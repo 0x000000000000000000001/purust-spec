@@ -24,7 +24,7 @@ fn render(value: &crate::UnknownType, depth: usize) -> String {
     // reference so every branch below sees the same type.
     let converted;
     let resolved: &crate::Value = match value.resolve() {
-        crate::Value::IntArray(_) | crate::Value::NativeArray(_) => {
+        crate::Value::Int32Array(_) | crate::Value::IntArray(_) | crate::Value::NumberArray(_) | crate::Value::NativeArray(_) => {
             converted = crate::Value::Array(value.unwrap_array());
             &converted
         }
@@ -32,6 +32,7 @@ fn render(value: &crate::UnknownType, depth: usize) -> String {
     };
     match resolved {
         crate::Value::String(text) => escape(text.as_str()),
+        crate::Value::SharedString(text) => escape(text.as_str()),
         crate::Value::Int(number) => number.to_string(),
         crate::Value::Number(number) => number.to_string(),
         crate::Value::Bool(flag) => flag.to_string(),
