@@ -66,7 +66,7 @@ strip_ansi() {
 }
 
 normalize() {
-  sed -e 's/[[:space:]]*$//' | sed -e :a -e '/^\n*$/{$d;N;};/\n$/ba'
+  perl -pe 's/ \([0-9]+ms\)$//' | sed -e 's/[[:space:]]*$//' | sed -e :a -e '/^\n*$/{$d;N;};/\n$/ba'
 }
 
 failures=0
