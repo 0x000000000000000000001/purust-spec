@@ -1,36 +1,26 @@
 #!/usr/bin/env bash
 # Native equivalent of the upstream `integration-tests` runner: every case is
-# compiled with the purust backend in an isolated Spago project that points at
-# the port's packages, executed, and its (ANSI-stripped) output is compared to
-# the upstream golden file.
+# compiled with purust in an isolated Spago project that points at the port's
+# packages, executed, and its (ANSI-stripped) output is compared to the golden.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-COMPILER_DIR="$(cd ../purust && pwd)"
-SPAGO_BIN="$COMPILER_DIR/node_modules/.bin/spago"
-if [ ! -x "$SPAGO_BIN" ]; then
-  printf 'Missing Spago dependency. Run npm install in %s.\n' "$COMPILER_DIR" >&2
-  exit 1
-fi
-# Prefer the sibling TAST fork; PURS can select another build explicitly.
-if [ -n "${PURS:-}" ]; then
-  PURS_BIN="$(command -v "$PURS")"
-else
-  FORK_BUILDS=("$COMPILER_DIR"/../../purescript/.stack-work/dist/*/*/build/purs/purs)
-  if [ "${#FORK_BUILDS[@]}" = 1 ] && [ -x "${FORK_BUILDS[0]}" ]; then
-    PURS_BIN="${FORK_BUILDS[0]}"
+PURUST_BIN="${PURUST_BIN:-}"
+if [ -z "$PURUST_BIN" ]; then
+  if [ -x "../purust/bin/purust" ]; then
+    PURUST_BIN="$(cd ../purust && pwd)/bin/purust"
+  elif command -v purust >/dev/null 2>&1; then
+    PURUST_BIN="$(command -v purust)"
   else
-    PURS_BIN="$(command -v purs)"
+    echo "error: purust compiler not found (set PURUST_BIN or install purust)" >&2
+    exit 1
   fi
 fi
-export PATH="$(dirname "$PURS_BIN"):$COMPILER_DIR/node_modules/.bin:$PATH"
+COMPILER_DIR="$(cd "$(dirname "$PURUST_BIN")/.." && pwd)"
 
-# Kept outside `output/` so incremental builds survive the unit suite.
 ENV_DIR="tmp/integration-env"
 mkdir -p "$ENV_DIR/test"
 
-# The project mirrors the workspace overrides so every dependency resolves to
-# the ported package, exactly like the package's own test build.
 python3 - "$ENV_DIR" <<'PY'
 import sys
 env = sys.argv[1]
@@ -45,9 +35,6 @@ yaml = '''package:
     dependencies: []
 
 workspace:
-  backend:
-    cmd: ../../../purust/bin/purust
-    args: [--main, Test.Main, --source, output, --out, output/purust_output, --threaded]
   packageSet:
     registry: 77.7.0
   extraPackages:
@@ -57,12 +44,28 @@ workspace:
 open(env + '/spago.yaml', 'w', encoding='utf8').write(yaml)
 PY
 
+if [ ! -f "$ENV_DIR/spago.lock" ] || [ ! -d "$ENV_DIR/.spago" ]; then
+  shim="$(mktemp -d "${TMPDIR:-/tmp}/purust-purs-shim.XXXXXX")"
+  printf '#!/bin/sh\necho 0.15.17\n' > "$shim/purs"
+  chmod +x "$shim/purs"
+  (
+    cd "$ENV_DIR"
+    if [ -x "$COMPILER_DIR/node_modules/.bin/spago" ]; then
+      PATH="$shim:$PATH" "$COMPILER_DIR/node_modules/.bin/spago" fetch
+    elif command -v spago >/dev/null 2>&1; then
+      PATH="$shim:$PATH" spago fetch
+    else
+      PATH="$shim:$PATH" npx --yes spago@0.93.45 fetch
+    fi
+  )
+  rm -rf "$shim"
+fi
+
 strip_ansi() {
   perl -pe 's/\x1b\[[0-9;]*m//g'
 }
 
 normalize() {
-  # Trim trailing whitespace and drop trailing blank lines.
   sed -e 's/[[:space:]]*$//' | sed -e :a -e '/^\n*$/{$d;N;};/\n$/ba'
 }
 
@@ -73,7 +76,7 @@ for case_dir in integration-tests/cases/*/; do
   total=$((total + 1))
   cp "$case_dir/Main.purs" "$ENV_DIR/test/Main.purs"
 
-  if ! (cd "$ENV_DIR" && "$SPAGO_BIN" build) > "$ENV_DIR/build.log" 2>&1; then
+  if ! (cd "$ENV_DIR" && "$PURUST_BIN" --spago-test --main Test.Main --dev --out output/purust_output) > "$ENV_DIR/build.log" 2>&1; then
     echo "[FAILED] $name (build)" >&2
     tail -20 "$ENV_DIR/build.log" >&2
     failures=$((failures + 1))
@@ -113,4 +116,5 @@ if [ "$failures" -ne 0 ]; then
   echo "[FAILED] $failures/$total integration cases differ (see $ENV_DIR)" >&2
   exit 1
 fi
+rm -rf "$ENV_DIR/output"
 echo "Summary: $total/$total integration cases match the upstream golden output."

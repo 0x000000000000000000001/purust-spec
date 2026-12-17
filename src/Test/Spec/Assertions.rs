@@ -1,3 +1,5 @@
+use purust_core::{RawString, Value};
+
 // Failure messages: a best-effort JSON rendering of native values.
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
@@ -16,28 +18,31 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn render(value: &crate::UnknownType, depth: usize) -> String {
+fn render(value: &Value, depth: usize) -> String {
     if depth > 6 {
         return "\"...\"".to_owned();
     }
     // Unboxed Int arrays render like regular arrays. Resolve once and keep a
     // reference so every branch below sees the same type.
     let converted;
-    let resolved: &crate::Value = match value.resolve() {
-        crate::Value::Int32Array(_) | crate::Value::IntArray(_) | crate::Value::NumberArray(_) | crate::Value::NativeArray(_) => {
-            converted = crate::Value::Array(value.unwrap_array());
+    let resolved: &Value = match value.resolve() {
+        Value::Int32Array(_)
+        | Value::IntArray(_)
+        | Value::NumberArray(_)
+        | Value::NativeArray(_) => {
+            converted = Value::Array(value.unwrap_array());
             &converted
         }
         other => other,
     };
     match resolved {
-        crate::Value::String(text) => escape(text.as_str()),
-        crate::Value::SharedString(text) => escape(text.as_str()),
-        crate::Value::Int(number) => number.to_string(),
-        crate::Value::Number(number) => number.to_string(),
-        crate::Value::Bool(flag) => flag.to_string(),
-        crate::Value::Char(character) => escape(&character.to_string()),
-        crate::Value::Array(values) => {
+        Value::String(text) => escape(text.as_str()),
+        Value::SharedString(text) => escape(text.as_str()),
+        Value::Int(number) => number.to_string(),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Char(character) => escape(&character.to_string()),
+        Value::Array(values) => {
             let items: Vec<String> = values
                 .iter()
                 .map(|value| render(value, depth + 1))
@@ -58,6 +63,6 @@ fn render(value: &crate::UnknownType, depth: usize) -> String {
     }
 }
 
-pub fn Test_Spec_Assertions_unsafeStringify(value: crate::UnknownType) -> String {
-    render(&value, 0)
+pub fn unsafeStringify(value: &Value) -> RawString {
+    RawString(render(value, 0))
 }
